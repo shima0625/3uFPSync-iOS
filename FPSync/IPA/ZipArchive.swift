@@ -1,7 +1,7 @@
 import Foundation
 import Compression
 
-/// 只读 ZIP 解析 + 流式重写（仅替换 SINF；其他条目原样复制压缩数据）。
+/// 只读 ZIP 解析 + 流式重写（替换指定条目；其他条目原样复制压缩数据）。
 final class ZipArchive {
     struct Entry {
         let name: Data

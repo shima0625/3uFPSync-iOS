@@ -54,6 +54,18 @@ struct InstallReport {
     let bundleIdentifier: String?
     let installed: Bool
     let message: String
+    /// A persistent copy of the Anonymous/c1f2 IPA generated from an imported
+    /// encrypted IPA. Nil for authorization-only and bundled-app runs.
+    let exportedIPAURL: URL?
+
+    init(appName: String, bundleIdentifier: String?, installed: Bool,
+         message: String, exportedIPAURL: URL? = nil) {
+        self.appName = appName
+        self.bundleIdentifier = bundleIdentifier
+        self.installed = installed
+        self.message = message
+        self.exportedIPAURL = exportedIPAURL
+    }
 }
 
 enum InstallEvent {

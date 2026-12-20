@@ -552,6 +552,14 @@ struct InstallView: View {
                                     message: error,
                                     tint: Theme.danger)
                     }
+                    if let exportedIPAURL = model.report?.exportedIPAURL {
+                        ShareLink(item: exportedIPAURL) {
+                            Label(L("导出 Anonymous c1f2 IPA"), systemImage: "square.and.arrow.up")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Theme.accent)
+                    }
                     VStack(spacing: 10) {
                         if model.activeSource != nil {
                             PrimaryActionButton(title: L("重试"), systemImage: "arrow.clockwise") {
@@ -725,6 +733,12 @@ struct InstallView: View {
                                         .foregroundStyle(.secondary)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
+                                if let exportedIPAURL = report.exportedIPAURL {
+                                    ShareLink(item: exportedIPAURL) {
+                                        Label(L("导出"), systemImage: "square.and.arrow.up")
+                                            .font(.rowCaption.weight(.semibold))
+                                    }
+                                }
                             }
                             Spacer(minLength: 0)
                         }
@@ -768,6 +782,15 @@ struct InstallView: View {
                     }
                     if !report.message.isEmpty {
                         DetailRow(label: L("结果"), value: report.message)
+                    }
+                    if let exportedIPAURL = report.exportedIPAURL {
+                        ShareLink(item: exportedIPAURL) {
+                            Label(L("导出"), systemImage: "square.and.arrow.up")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Theme.accent)
+                        .accessibilityLabel(L("导出 Anonymous c1f2 IPA"))
                     }
                 }
                 .padding(12)

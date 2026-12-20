@@ -40,11 +40,13 @@ extension InstallEngine {
                 throw InstallFailure(message: L("已取消"))
             }
         }
+        var exportedIPAURL: URL?
         func finishFailure(_ error: Error) {
             let message = error.localizedDescription
             log(String(format: L("安装失败：%@"), String(message)))
             onEvent(.finished(InstallReport(appName: appName, bundleIdentifier: bundleID,
-                                            installed: false, message: message)))
+                                            installed: false, message: message,
+                                            exportedIPAURL: exportedIPAURL)))
         }
 
         do {
@@ -201,8 +203,15 @@ extension InstallEngine {
                                                              outputURL: output,
                                                              sourceCredentialHex: configuration.sourceCredentialHex,
                                                              log: log)
-                ipaToInstall = output
                 appName = result.displayName ?? source.displayName
+                do {
+                    exportedIPAURL = try GeneratedIPAStore.save(output,
+                                                                originalName: result.displayName ?? url.lastPathComponent)
+                    log(String(format: L("已保存 Anonymous c1f2 IPA：%@"), String(exportedIPAURL!.lastPathComponent)))
+                } catch {
+                    throw InstallFailure(message: String(format: L("Anonymous c1f2 IPA 保存失败：%@"), String(error.localizedDescription)))
+                }
+                ipaToInstall = output
                 bundleID = result.bundleIdentifier
                 log(String(format: L("IPA 处理完成：SINF 修改 %d 个，跳过 %d 个（共 %d 个）"), Int(result.modifiedSINFs), Int(result.skippedSINFs), Int(result.totalSINFs)))
                 onEvent(.progress(1.0))
@@ -284,7 +293,8 @@ extension InstallEngine {
                                             installed: true,
                                             message: skipped
                                                 ? String(format: L("%@ 已安装，已跳过重复安装"), appName)
-                                                : String(format: L("%@ 已安装"), appName))))
+                                                : String(format: L("%@ 已安装"), appName),
+                                            exportedIPAURL: exportedIPAURL)))
         } catch {
             if !(error is InstallFailure) || (error as? InstallFailure)?.message != L("已取消") {
                 log(String(format: L("阶段 %d 出错：%@"), Int(stage.rawValue), String(error.localizedDescription)))
