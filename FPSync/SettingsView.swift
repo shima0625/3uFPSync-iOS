@@ -8,6 +8,7 @@ struct SettingsView: View {
     @AppStorage("lockdownPort") private var lockdownPort = "62078"
     @AppStorage("remotePairingPort") private var remotePairingPort = "49152"
     @AppStorage("appLanguage") private var appLanguage = "system"
+    @AppStorage("airFairEndpoint") private var airFairEndpoint = AirFairEndpoint.threeU.rawValue
     @State private var sourceCredential = ""
     @State private var showPairingImporter = false
     @State private var showClearConfirmation = false
@@ -18,6 +19,7 @@ struct SettingsView: View {
                 aboutSection
                 languageSection
                 credentialSection
+                airFairServerSection
                 pairingSection
                 authorizationSection
                 loopbackSection
@@ -144,6 +146,26 @@ struct SettingsView: View {
             Text(L("源凭证"))
         } footer: {
             Text(L("可选。仅用于解开非 c1f2 加密的 SINF；留空时只尝试 c1f2。仅保存在本机。"))
+        }
+    }
+
+    // MARK: - AirFair server
+
+    private var airFairServerSection: some View {
+        Section {
+            Picker(L("FairPlay 认证服务器"), selection: $airFairEndpoint) {
+                ForEach(AirFairEndpoint.allCases) { endpoint in
+                    Text(endpoint == .threeU
+                         ? L("3u（a2-s.3u.com）")
+                         : L("i4（auth3.i4.cn）"))
+                        .tag(endpoint.rawValue)
+                }
+            }
+            .pickerStyle(.menu)
+        } header: {
+            Text(L("FairPlay 认证服务器"))
+        } footer: {
+            Text(L("3u 为默认服务器；i4 用于 3u 不可用时的兼容性测试。"))
         }
     }
 
