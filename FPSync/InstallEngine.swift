@@ -84,6 +84,8 @@ enum InstallEngine {
         let lockdownPort: UInt16
         let remotePairingPort: UInt16
         var skipAuthorization: Bool = false
+        /// AirFair server used for step2/step3. Defaults to the upstream 3u endpoint.
+        var airFairEndpoint: AirFairEndpoint = .threeU
         /// Optional FairPlay credential that originally wrapped the SINF `priv`
         /// record; used only when the target c1f2 credential cannot decrypt it.
         var sourceCredentialHex: String? = nil
