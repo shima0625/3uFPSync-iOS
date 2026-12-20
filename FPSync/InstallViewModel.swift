@@ -76,6 +76,7 @@ final class InstallViewModel: ObservableObject {
         let peerIP: String
         let lockdownPort: UInt16
         let remotePairingPort: UInt16
+        let airFairEndpoint: AirFairEndpoint
     }
 
     private var pairingData: Data?
@@ -413,10 +414,12 @@ final class InstallViewModel: ObservableObject {
         currentCancel = token
         lastRunConfig = RunConfiguration(peerIP: configuration.peerIP,
                                          lockdownPort: configuration.lockdownPort,
-                                         remotePairingPort: configuration.remotePairingPort)
+                                         remotePairingPort: configuration.remotePairingPort,
+                                         airFairEndpoint: configuration.airFairEndpoint)
 
         appendLog(String(format: L("=== 开始安装 %@ ==="), String(source.displayName)))
         appendLog(String(format: L("对端 %@，lockdown 端口 %d，远程配对端口 %d，配对方式=%@"), String(configuration.peerIP), Int(configuration.lockdownPort), Int(configuration.remotePairingPort), String(configuration.pairingKind.displayName)))
+        appendLog("FairPlay server: \(configuration.airFairEndpoint.displayName)")
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             InstallEngine.run(configuration: configuration, source: source, cancelToken: token) { event in
@@ -482,9 +485,11 @@ final class InstallViewModel: ObservableObject {
         currentCancel = token
         lastRunConfig = RunConfiguration(peerIP: configuration.peerIP,
                                          lockdownPort: configuration.lockdownPort,
-                                         remotePairingPort: configuration.remotePairingPort)
+                                         remotePairingPort: configuration.remotePairingPort,
+                                         airFairEndpoint: configuration.airFairEndpoint)
         appendLog(String(format: L("=== 开始批量安装 %d 个 IPA ==="), Int(items.count)))
         appendLog(String(format: L("对端 %@，lockdown 端口 %d，远程配对端口 %d，配对方式=%@"), String(configuration.peerIP), Int(configuration.lockdownPort), Int(configuration.remotePairingPort), String(configuration.pairingKind.displayName)))
+        appendLog("FairPlay server: \(configuration.airFairEndpoint.displayName)")
 
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -777,6 +782,7 @@ final class InstallViewModel: ObservableObject {
         let rawIP = (defaults.string(forKey: "peerIP") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let rawLockdown = (defaults.string(forKey: "lockdownPort") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let rawRemote = (defaults.string(forKey: "remotePairingPort") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let airFairEndpoint = AirFairEndpoint(rawValue: defaults.string(forKey: "airFairEndpoint") ?? "") ?? .threeU
         let rawSourceCredential = CredentialStore.load()
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return InstallEngine.Configuration(
@@ -786,6 +792,7 @@ final class InstallViewModel: ObservableObject {
             lockdownPort: UInt16(rawLockdown) ?? 62078,
             remotePairingPort: UInt16(rawRemote) ?? 49152,
             skipAuthorization: skipAuthorization,
+            airFairEndpoint: airFairEndpoint,
             sourceCredentialHex: rawSourceCredential.isEmpty ? nil : rawSourceCredential
         )
     }
@@ -816,6 +823,7 @@ final class InstallViewModel: ObservableObject {
             + (pairingName.map { "（\($0)）" } ?? ""))
         if let config = lastRunConfig {
             header.append(String(format: L("隧道: 对端 %@，lockdown 端口 %d，远程配对端口 %d"), String(config.peerIP), Int(config.lockdownPort), Int(config.remotePairingPort)))
+            header.append("FairPlay server: \(config.airFairEndpoint.displayName)")
         } else {
             let defaults = UserDefaults.standard
             let rawIP = (defaults.string(forKey: "peerIP") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
