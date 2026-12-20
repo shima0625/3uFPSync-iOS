@@ -156,6 +156,7 @@ extension InstallEngine {
                 try performAuthorization(adapter: adapter, handshake: handshake, afc: afc,
                                          udid: udid, fpCert: fpCert, fpDeviceType: fpDeviceType,
                                          keyTypeSupport: keyTypeSupport, cancelToken: cancelToken,
+                                         airFairEndpoint: configuration.airFairEndpoint,
                                          announceProgress: true, stageEvent: stageEvent,
                                          log: log, onEvent: onEvent)
                 try checkCancelled()
@@ -276,6 +277,7 @@ extension InstallEngine {
                 try performAuthorization(adapter: adapter, handshake: handshake, afc: afc,
                                          udid: udid, fpCert: fpCert, fpDeviceType: fpDeviceType,
                                          keyTypeSupport: keyTypeSupport, cancelToken: cancelToken,
+                                         airFairEndpoint: configuration.airFairEndpoint,
                                          announceProgress: false, stageEvent: stageEvent,
                                          log: log, onEvent: onEvent)
                 try checkCancelled()
@@ -312,6 +314,7 @@ extension InstallEngine {
                                              afc: OpaquePointer, udid: String,
                                              fpCert: Data, fpDeviceType: UInt32,
                                              keyTypeSupport: UInt32, cancelToken: CancelToken,
+                                             airFairEndpoint: AirFairEndpoint,
                                              announceProgress: Bool,
                                              stageEvent: (InstallStage, String) -> Void,
                                              log: @escaping (String) -> Void,
@@ -323,7 +326,7 @@ extension InstallEngine {
             if announceProgress { onEvent(.progress(value)) }
         }
         if announceProgress { stageEvent(.authorize, L("正在向 3u 验证设备…")) }
-        let threeU = ThreeUClient(endpoint: configuration.airFairEndpoint)
+        let threeU = ThreeUClient(endpoint: airFairEndpoint)
         let step2 = try threeU.step2(udid: udid, log: log)
         log(String(format: L("step2 通过：value=0x%08x Grappa %d 字节"), step2.value, step2.grappa.count))
         progress(0.25)
