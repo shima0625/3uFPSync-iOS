@@ -11,6 +11,8 @@
 
 > 本フォークは上流（[soci-art/3uFPSync-iOS](https://github.com/soci-art/3uFPSync-iOS)）に、**3u / aid / i4 の 3 経路**、**a775 口座の内蔵と c1f2⇄a775 変換**、**匿名化（iTunesMetadata の除去）**、**インストールせずに匿名パッケージを生成・書き出す機能**を加えたものです。i4（a775）版 LocalDevVPN も同梱します（出典 [LiveContainer](https://livecontainer.github.io/docs/guides/install-localdevvpn)）。
 
+> この日本語版が原文です。ほかの言語版は日本語版を元に生成AIで翻訳したものです。
+
 端末上で動く FairPlay 暗号化 IPA のインストーラです。上流の [soci-art/3uFPSync-iOS](https://github.com/soci-art/3uFPSync-iOS) から派生し、さらに上流は [khanhduytran0/3uFPSync](https://github.com/khanhduytran0/3uFPSync) です。
 
 ## この App でできること

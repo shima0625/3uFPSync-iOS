@@ -11,6 +11,8 @@
 
 > On top of upstream ([soci-art/3uFPSync-iOS](https://github.com/soci-art/3uFPSync-iOS)), this fork adds **three authorization routes (3u / aid / i4)**, a **built-in a775 account with c1f2⇄a775 conversion**, **anonymization (removing iTunesMetadata)**, and **generating/exporting an anonymized package without installing**. It also bundles the i4 (a775) build of LocalDevVPN (source: [LiveContainer](https://livecontainer.github.io/docs/guides/install-localdevvpn)). See the [日本語 README](README.md) for full details.
 
+> The Japanese version is the original. This and the other non-Japanese versions were translated from the Japanese with generative AI.
+
 ## What This App Does
 
 - **Wireless pairing**: On iOS 27, you can pair directly from the phone itself, and the pairing code appears in the app and in the Dynamic Island; you can also import a remote pairing file generated on a computer.

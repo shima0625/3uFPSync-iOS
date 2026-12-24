@@ -11,6 +11,8 @@
 
 > 本分支在上游（[soci-art/3uFPSync-iOS](https://github.com/soci-art/3uFPSync-iOS)）基础上增加了 **3u / aid / i4 三条授权通道**、**内置 a775 口座与 c1f2⇄a775 互转**、**匿名化（移除 iTunesMetadata）**、以及**不安装直接生成并导出匿名包**的功能，并内置了 i4（a775）版 LocalDevVPN（出典 [LiveContainer](https://livecontainer.github.io/docs/guides/install-localdevvpn)）。完整说明见 [日本語 README](README.md)。
 
+> 日本語版为原文。本文及其他非日文版本均由日本語版经生成式 AI 翻译而来。
+
 ## 这个 App 能做什么
 
 - **无线配对**：iOS 27 上可以直接在手机里和自己配对，配对码会显示在 App 和灵动岛；也可以导入电脑生成的远程配对文件。
