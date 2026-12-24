@@ -4,9 +4,12 @@
   <img src="docs/icon.png" width="160" alt="3uFPSync-iOS">
 </p>
 
-English | [简体中文](README.md) | [日本語](README.ja.md)
+[日本語](README.md) | [简体中文](README.zh-Hans.md) | English
 
-> On top of upstream ([soci-art/3uFPSync-iOS](https://github.com/soci-art/3uFPSync-iOS)), this fork adds **three authorization routes (3u / aid / i4)**, a **built-in a775 account with c1f2⇄a775 conversion**, **anonymization (removing iTunesMetadata)**, and **generating/exporting an anonymized package without installing**. It also bundles the i4 (a775) build of LocalDevVPN (source: [LiveContainer](https://livecontainer.github.io/docs/guides/install-localdevvpn)). See the [日本語 README](README.ja.md) for full details.
+> [!CAUTION]
+> **This project is developed through "vibe coding": asking generative AI to generate and modify code. The code and documentation include AI-generated content.**
+
+> On top of upstream ([soci-art/3uFPSync-iOS](https://github.com/soci-art/3uFPSync-iOS)), this fork adds **three authorization routes (3u / aid / i4)**, a **built-in a775 account with c1f2⇄a775 conversion**, **anonymization (removing iTunesMetadata)**, and **generating/exporting an anonymized package without installing**. It also bundles the i4 (a775) build of LocalDevVPN (source: [LiveContainer](https://livecontainer.github.io/docs/guides/install-localdevvpn)). See the [日本語 README](README.md) for full details.
 
 ## What This App Does
 
