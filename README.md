@@ -138,9 +138,12 @@ GitHub Actions が Xcode 27 固定で動きます。まずプロトコルテス�
 - SINF 形式の参考：[EthanArbuckle/fairplay-decrypt](https://github.com/EthanArbuckle/fairplay-decrypt)、[vnc0/fairplay-scinfo](https://github.com/vnc0/fairplay-scinfo)
 - 口座資格情報の取り出し：[londek/ipadecrypt](https://github.com/londek/ipadecrypt)、EthanArbuckle/fairplay-decrypt（`credential-retrieval`）
 - プロトコル研究と LocalDevVPN サンプル：[khanhduytran0/3uFPSync](https://github.com/khanhduytran0/3uFPSync)（MIT）
+- aid 認証プロトコル・aid-cli・サンプル IPA（`h1.0.25.ipa`、`tonbu11.1.0.ipa`、`ChatGPT 1.2023.21 1.ipa`）：[aidserv/aid](https://github.com/aidserv/aid)（Apache-2.0）
 - 派生元：[soci-art/3uFPSync-iOS](https://github.com/soci-art/3uFPSync-iOS)
 - 内蔵 a775 版 LocalDevVPN の出典：[LiveContainer「Install LocalDevVPN」](https://livecontainer.github.io/docs/guides/install-localdevvpn)
 
 ## ライセンス
 
 MIT。[LICENSE](LICENSE) を参照してください。
+
+aid 認証プロトコルと関連ツールは [aidserv/aid](https://github.com/aidserv/aid)（Apache License 2.0）に由来します。内蔵の LocalDevVPN は [khanhduytran0/3uFPSync](https://github.com/khanhduytran0/3uFPSync) に由来し、同リポジトリのライセンスに従います。
