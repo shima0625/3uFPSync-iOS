@@ -54,18 +54,6 @@ struct InstallReport {
     let bundleIdentifier: String?
     let installed: Bool
     let message: String
-    /// A persistent copy of the Anonymous/c1f2 IPA generated from an imported
-    /// encrypted IPA. Nil for authorization-only and bundled-app runs.
-    let exportedIPAURL: URL?
-
-    init(appName: String, bundleIdentifier: String?, installed: Bool,
-         message: String, exportedIPAURL: URL? = nil) {
-        self.appName = appName
-        self.bundleIdentifier = bundleIdentifier
-        self.installed = installed
-        self.message = message
-        self.exportedIPAURL = exportedIPAURL
-    }
 }
 
 enum InstallEvent {
@@ -77,6 +65,30 @@ enum InstallEvent {
 }
 
 enum InstallEngine {
+    enum AuthProvider: String {
+        case threeU = "threeu"
+        case i4 = "i4"
+        case aid = "aid"
+
+        /// この経路でローカル再個性化するターゲット口座。aid は再個性化せず原本DSIDをサーバ認証する。
+        var personalizeTarget: SINFProcessor.Target? {
+            switch self {
+            case .threeU: return .c1f2
+            case .i4: return .a775
+            case .aid: return nil
+            }
+        }
+
+        /// 内蔵 LocalDevVPN のバンドルリソース名（経路ごとに事前個性化済み）。aid は原本が必要なので無し。
+        var bundledLocalDevVPNResource: String? {
+            switch self {
+            case .threeU: return "LocalDevVPN_1.3.0.c1f2"
+            case .i4: return "LocalDevVPN_1.3.0.a775"
+            case .aid: return nil
+            }
+        }
+    }
+
     struct Configuration {
         let pairingData: Data
         let pairingKind: PairingKind
@@ -84,15 +96,16 @@ enum InstallEngine {
         let lockdownPort: UInt16
         let remotePairingPort: UInt16
         var skipAuthorization: Bool = false
-        /// AirFair server used for step2/step3. Defaults to the upstream 3u endpoint.
-        var airFairEndpoint: AirFairEndpoint = .threeU
         /// Optional FairPlay credential that originally wrapped the SINF `priv`
         /// record; used only when the target c1f2 credential cannot decrypt it.
         var sourceCredentialHex: String? = nil
+        /// Authorization service. `threeU` is the default; `aid` is an
+        /// experimental fallback when the 3u sync service is unavailable.
+        var authProvider: AuthProvider = .threeU
+        /// DSID passed to the aid server; 0 lets the server choose its default.
+        var aidDSID: Int64 = 0
     }
 
-    /// Name of the IPA bundled with the app (added as a bundle resource).
-    static let bundledLocalDevVPNResource = "LocalDevVPN_1.3.0.c1f2"
 
     /// Runs the whole flow synchronously on the caller's background queue.
     /// Called by `InstallViewModel`; implemented in InstallEngine+Flow.swift.

@@ -282,7 +282,7 @@ private func runTests() throws {
     let outputSINF = try readSINF(outputArchive)
     let originalDec = try SINFProcessor.decrypt(sinfData: inputSINF, credentialHex: IPAPersonalizer.credentialHex)
     let outputDec = try SINFProcessor.decrypt(sinfData: outputSINF, credentialHex: IPAPersonalizer.credentialHex)
-    expect(outputDec.user == SINFProcessor.targetUser && outputDec.key == SINFProcessor.targetKey, "output selector is e3cfae50/00000002")
+    expect(outputDec.user == SINFProcessor.Target.c1f2.user && outputDec.key == SINFProcessor.Target.c1f2.key, "output selector is e3cfae50/00000002")
     expect(outputDec.name == "Anonymous", "output name is Anonymous")
     expect(outputDec.clear == originalDec.clear, "skipped SINF keeps identical priv/clear")
 
@@ -293,17 +293,17 @@ private func runTests() throws {
 
     // 非目标 selector 的 SINF：必须重写 priv 并保留 work key 与其余 clear 内容
     let mutated = try mutatedSINF(original: inputSINF, credentialHex: IPAPersonalizer.credentialHex)
-    let outcome = try SINFProcessor.process(sinfData: mutated, credentialHex: IPAPersonalizer.credentialHex, log: { _ in })
+    let outcome = try SINFProcessor.process(sinfData: mutated, target: .c1f2, log: { _ in })
     expect(outcome.modified, "non-target SINF is modified")
     let newDec = try SINFProcessor.decrypt(sinfData: outcome.data, credentialHex: IPAPersonalizer.credentialHex)
-    expect(newDec.user == SINFProcessor.targetUser && newDec.key == SINFProcessor.targetKey, "rewritten selector is target")
+    expect(newDec.user == SINFProcessor.Target.c1f2.user && newDec.key == SINFProcessor.Target.c1f2.key, "rewritten selector is target")
     expect(newDec.name == "Anonymous", "rewritten name is Anonymous")
     expect(Array(newDec.clear[24..<40]) == Array(originalDec.clear[24..<40]), "work key bytes 24..<40 preserved")
     expect(newDec.clear == originalDec.clear, "clear content preserved when only outer selector changed")
 
     // 外层已是目标但内部 name 过期：必须改回内部 name
     let stale = try staleInnerNameSINF(original: inputSINF, credentialHex: IPAPersonalizer.credentialHex)
-    let staleOutcome = try SINFProcessor.process(sinfData: stale, credentialHex: IPAPersonalizer.credentialHex, log: { _ in })
+    let staleOutcome = try SINFProcessor.process(sinfData: stale, target: .c1f2, log: { _ in })
     expect(staleOutcome.modified, "stale inner name SINF is modified")
     let staleDec = try SINFProcessor.decrypt(sinfData: staleOutcome.data, credentialHex: IPAPersonalizer.credentialHex)
     expect(staleDec.name == "Anonymous", "outer name remains Anonymous")
@@ -316,7 +316,7 @@ private func runTests() throws {
 
     // 无效格式的源凭证应被忽略，不能阻断 c1f2 流程
     let invalidSource = try SINFProcessor.process(sinfData: inputSINF,
-                                                  credentialHex: IPAPersonalizer.credentialHex,
+                                                  target: .c1f2,
                                                   sourceCredentialHex: "not-a-credential",
                                                   log: { _ in })
     expect(!invalidSource.modified, "invalid source credential is ignored for c1f2 SINF")
@@ -334,20 +334,20 @@ private func runTests() throws {
                                                      credentialHex: IPAPersonalizer.credentialHex)
     expect(innerSelectorDec.clear.count > 0, "inner selector atoms accepted by layout validation")
     let innerSelectorOutcome = try SINFProcessor.process(sinfData: withInnerSelectors,
-                                                         credentialHex: IPAPersonalizer.credentialHex,
+                                                         target: .c1f2,
                                                          log: { _ in })
     expect(innerSelectorOutcome.modified, "non-target inner selector SINF is rewritten")
     let innerSelectorCheck = try SINFProcessor.decrypt(sinfData: innerSelectorOutcome.data,
                                                        credentialHex: IPAPersonalizer.credentialHex)
-    expect(innerSelectorCheck.user == SINFProcessor.targetUser
-            && innerSelectorCheck.key == SINFProcessor.targetKey,
+    expect(innerSelectorCheck.user == SINFProcessor.Target.c1f2.user
+            && innerSelectorCheck.key == SINFProcessor.Target.c1f2.key,
            "inner selector SINF selector rewritten to target")
 
     // 结构错误不能被源凭证回退掩盖成“凭证不匹配”
     let malformed = try truncatedPrivSINF(original: inputSINF)
     do {
         _ = try SINFProcessor.process(sinfData: malformed,
-                                      credentialHex: IPAPersonalizer.credentialHex,
+                                      target: .c1f2,
                                       sourceCredentialHex: "00112233445566778899aabbccddeeff",
                                       log: { _ in })
         failures += 1
@@ -360,38 +360,38 @@ private func runTests() throws {
                "malformed SINF error not masked by source credential")
     }
 
-    // 错误 credential 必须给出指定中文错误
-    do {
-        _ = try SINFProcessor.process(sinfData: inputSINF, credentialHex: "00000000000000000000000000000000", log: { _ in })
-        failures += 1
-        print("FAIL - wrong credential should throw")
-    } catch {
-        expect(error.localizedDescription == L("该 IPA 的 SINF 不是 c1f2 凭证加密"), "wrong credential error message")
-    }
+    // c1f2 包を a775(i4) ターゲットへ再個性化：内蔵鍵で復号し a775 selector へ書き換わる
+    let a775Outcome = try SINFProcessor.process(sinfData: inputSINF, target: .a775, log: { _ in })
+    expect(a775Outcome.modified, "c1f2 SINF retargeted to a775 is modified")
+    let a775Dec = try SINFProcessor.decrypt(sinfData: a775Outcome.data, credentialHex: SINFProcessor.Target.a775.credentialHex)
+    expect(a775Dec.user == SINFProcessor.Target.a775.user && a775Dec.key == SINFProcessor.Target.a775.key,
+           "retargeted selector is a775eea7/00000005")
+    expect(a775Dec.name == "Anonymous", "a775 name is Anonymous")
+    expect(Array(a775Dec.clear[24..<40]) == Array(originalDec.clear[24..<40]), "a775 retarget preserves work key bytes 24..<40")
 
     // 非 c1f2 加密的 SINF：没有源凭证必须拒绝；提供源凭证后应先用 c1f2 解失败、再用源凭证解，并用 c1f2 重包
     let foreignHex = "00112233445566778899aabbccddeeff"
     let foreign = try foreignCredentialSINF(original: inputSINF, decrypted: originalDec, foreignCredentialHex: foreignHex)
     do {
-        _ = try SINFProcessor.process(sinfData: foreign, credentialHex: IPAPersonalizer.credentialHex, log: { _ in })
+        _ = try SINFProcessor.process(sinfData: foreign, target: .c1f2, log: { _ in })
         failures += 1
         print("FAIL - foreign credential SINF without source credential should throw")
     } catch {
         expect(error.localizedDescription == L("该 IPA 的 SINF 不是 c1f2 凭证加密"), "foreign SINF rejected without source credential")
     }
     let foreignOutcome = try SINFProcessor.process(sinfData: foreign,
-                                                   credentialHex: IPAPersonalizer.credentialHex,
+                                                   target: .c1f2,
                                                    sourceCredentialHex: foreignHex,
                                                    log: { _ in })
     expect(foreignOutcome.modified, "foreign SINF rewrapped with target credential")
     let foreignDec = try SINFProcessor.decrypt(sinfData: foreignOutcome.data, credentialHex: IPAPersonalizer.credentialHex)
-    expect(foreignDec.user == SINFProcessor.targetUser && foreignDec.key == SINFProcessor.targetKey,
+    expect(foreignDec.user == SINFProcessor.Target.c1f2.user && foreignDec.key == SINFProcessor.Target.c1f2.key,
            "foreign SINF selector is target")
     expect(foreignDec.name == "Anonymous", "foreign SINF name is Anonymous")
     expect(foreignDec.clear == originalDec.clear, "foreign SINF clear (work key/rights) preserved")
     do {
         _ = try SINFProcessor.process(sinfData: foreign,
-                                      credentialHex: IPAPersonalizer.credentialHex,
+                                      target: .c1f2,
                                       sourceCredentialHex: "ffffffffffffffffffffffffffffffff",
                                       log: { _ in })
         failures += 1
@@ -409,7 +409,7 @@ private func runTests() throws {
     let reorderedAtoms = try SINFAtomCodec.parseInner(reorderedDec.clear)
     expect(reorderedAtoms.first?.type == "key ", "reordered inner atoms detected by name")
     let reorderedOutcome = try SINFProcessor.process(sinfData: reordered,
-                                                     credentialHex: IPAPersonalizer.credentialHex,
+                                                     target: .c1f2,
                                                      log: { _ in })
     expect(!reorderedOutcome.modified, "reordered target SINF is skipped without modification")
     let reorderedCheck = try SINFProcessor.decrypt(sinfData: reorderedOutcome.data,
@@ -417,7 +417,7 @@ private func runTests() throws {
     expect(reorderedCheck.clear == reorderedDec.clear, "reordered SINF skipped payload unchanged")
 
     expectThrows("truncated SINF rejected") {
-        _ = try SINFProcessor.process(sinfData: Data(inputSINF.prefix(40)), credentialHex: IPAPersonalizer.credentialHex, log: { _ in })
+        _ = try SINFProcessor.process(sinfData: Data(inputSINF.prefix(40)), target: .c1f2, log: { _ in })
     }
 
     // 未加密 / 已解密（无 SINF）IPA 必须拒绝

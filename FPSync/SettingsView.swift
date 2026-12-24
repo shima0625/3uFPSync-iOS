@@ -8,7 +8,8 @@ struct SettingsView: View {
     @AppStorage("lockdownPort") private var lockdownPort = "62078"
     @AppStorage("remotePairingPort") private var remotePairingPort = "49152"
     @AppStorage("appLanguage") private var appLanguage = "system"
-    @AppStorage("airFairEndpoint") private var airFairEndpoint = AirFairEndpoint.threeU.rawValue
+    @AppStorage("authProvider") private var authProvider = "aid"
+    @AppStorage("aidDSID") private var aidDSID = "0"
     @State private var sourceCredential = ""
     @State private var showPairingImporter = false
     @State private var showClearConfirmation = false
@@ -19,7 +20,7 @@ struct SettingsView: View {
                 aboutSection
                 languageSection
                 credentialSection
-                airFairServerSection
+                authProviderSection
                 pairingSection
                 authorizationSection
                 loopbackSection
@@ -95,11 +96,13 @@ struct SettingsView: View {
                             title: L("重新授权"),
                             subtitle: model.isInstalling
                                 ? L("当前有任务进行中")
-                                : L("重新写入 3u / FairPlay 设备授权（不安装应用）"))
+                                : (authProvider == "aid"
+                                    ? L("使用 aid 按下方 DSID 重新写入设备授权（不安装应用）")
+                                    : L("重新写入 3uTools / FairPlay 设备授权（不安装应用）")))
             }
             .buttonStyle(.plain)
             .disabled(model.isInstalling || !model.hasPairing)
-            .accessibilityHint(L("重新执行 step2、ATC 同步和 step3，将设备授权写入 FairPlay keybag"))
+            .accessibilityHint(L("重新执行授权同步，将设备授权写入 FairPlay keybag"))
         } header: {
             Text(L("设备授权"))
         } footer: {
@@ -149,30 +152,47 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - AirFair server
-
-    private var airFairServerSection: some View {
-        Section {
-            Picker(L("FairPlay 认证服务器"), selection: $airFairEndpoint) {
-                ForEach(AirFairEndpoint.allCases) { endpoint in
-                    Text(endpoint == .threeU
-                         ? L("3u（a2-s.3u.com）")
-                         : L("i4（auth3.i4.cn）"))
-                        .tag(endpoint.rawValue)
-                }
-            }
-            .pickerStyle(.menu)
-        } header: {
-            Text(L("FairPlay 认证服务器"))
-        } footer: {
-            Text(L("3u 为默认服务器；i4 用于 3u 不可用时的兼容性测试。"))
-        }
-    }
-
     private var sourceCredentialIsValid: Bool {
         let value = sourceCredential.trimmingCharacters(in: .whitespacesAndNewlines)
         if value.isEmpty { return true }
         return value.count == 32 && value.allSatisfy { $0.isHexDigit }
+    }
+
+    // MARK: - Auth provider (experimental)
+
+    private var authProviderSection: some View {
+        Section {
+            Picker(L("授权服务"), selection: $authProvider) {
+                Text(L("aid（原生包）")).tag("aid")
+                Text(L("3uTools（c1f2 包）")).tag("threeu")
+                Text(L("i4（a775 包）")).tag("i4")
+            }
+            .pickerStyle(.menu)
+            if authProvider == "aid" {
+                LabeledContent(L("aid DSID（默认 0，自动读取 IPA metadata）")) {
+                    TextField("0", text: $aidDSID)
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.trailing)
+                        .font(.technical)
+                }
+                if !aidDSIDIsValid {
+                    Label(L("aid DSID 需为非负整数。"), systemImage: "exclamationmark.triangle.fill")
+                        .font(.rowCaption)
+                        .foregroundStyle(Theme.warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        } header: {
+            Text(L("授权服务"))
+        } footer: {
+            Text(L("aid：原样安装带 iTunesMetadata DSID 的原始加密 IPA，由服务器（aid.aidserv.cn）授权，不重包 SINF。3uTools：c1f2 包，由 a2-s.3u.com 授权。i4：a775 包，由 a2-s.i4.cn 授权。3uTools/i4 可用内置密钥在 c1f2 与 a775 间互转，原始包用源凭证解密后重新个性化（匿名化会移除 iTunesMetadata）。安装时会校验包类型，通道不匹配会提示。"))
+        }
+    }
+
+    private var aidDSIDIsValid: Bool {
+        let value = aidDSID.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.isEmpty { return true }
+        return value.allSatisfy({ $0.isNumber }) && Int64(value) != nil
     }
 
     // MARK: - Pairing
@@ -419,13 +439,31 @@ struct SettingsView: View {
                 Text(L("iOS 17 或更高版本"))
                     .foregroundStyle(.secondary)
             }
-            LabeledContent(L("作者")) {
+            LabeledContent(L("原作者")) {
                 Text("soci-art")
                     .foregroundStyle(.secondary)
             }
+            LabeledContent(L("本分支")) {
+                Text("shima0625")
+                    .foregroundStyle(.secondary)
+            }
+            Link(destination: URL(string: "https://github.com/shima0625/3uFPSync-iOS")!) {
+                HStack(spacing: 6) {
+                    Text(L("本仓库"))
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: 8)
+                    Text("shima0625/3uFPSync-iOS")
+                        .foregroundStyle(.secondary)
+                    Image(systemName: "arrow.up.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.accent)
+                }
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel(L("本仓库 shima0625/3uFPSync-iOS，点击打开 GitHub"))
             Link(destination: URL(string: "https://github.com/soci-art/3uFPSync-iOS")!) {
                 HStack(spacing: 6) {
-                    Text(L("项目仓库"))
+                    Text(L("派生元"))
                         .foregroundStyle(.primary)
                     Spacer(minLength: 8)
                     Text("soci-art/3uFPSync-iOS")
@@ -436,7 +474,7 @@ struct SettingsView: View {
                 }
                 .contentShape(Rectangle())
             }
-            .accessibilityLabel(L("项目仓库 soci-art/3uFPSync-iOS，点击打开 GitHub"))
+            .accessibilityLabel(L("派生元 soci-art/3uFPSync-iOS，点击打开 GitHub"))
             Link(destination: URL(string: "https://github.com/khanhduytran0/3uFPSync")!) {
                 HStack(spacing: 6) {
                     Text(L("上游项目"))
@@ -451,6 +489,20 @@ struct SettingsView: View {
                 .contentShape(Rectangle())
             }
             .accessibilityLabel(L("上游项目 khanhduytran0/3uFPSync，点击打开 GitHub"))
+            Link(destination: URL(string: "https://livecontainer.github.io/docs/guides/install-localdevvpn")!) {
+                HStack(spacing: 6) {
+                    Text(L("内置 a775 LocalDevVPN 出典"))
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: 8)
+                    Text("LiveContainer")
+                        .foregroundStyle(.secondary)
+                    Image(systemName: "arrow.up.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.accent)
+                }
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel(L("内置 a775 LocalDevVPN IPA 出典 LiveContainer，点击打开文档"))
         } header: {
             Text(L("关于"))
         } footer: {

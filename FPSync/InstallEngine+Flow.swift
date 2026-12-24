@@ -40,13 +40,11 @@ extension InstallEngine {
                 throw InstallFailure(message: L("已取消"))
             }
         }
-        var exportedIPAURL: URL?
         func finishFailure(_ error: Error) {
             let message = error.localizedDescription
             log(String(format: L("安装失败：%@"), String(message)))
             onEvent(.finished(InstallReport(appName: appName, bundleIdentifier: bundleID,
-                                            installed: false, message: message,
-                                            exportedIPAURL: exportedIPAURL)))
+                                            installed: false, message: message)))
         }
 
         do {
@@ -56,6 +54,9 @@ extension InstallEngine {
             }
             guard configuration.pairingKind == .rppairing else {
                 throw InstallFailure(message: L("安装需要远程配对（或 iOS 27 无线配对）记录；传统 lockdown 配对不支持完整授权流程"))
+            }
+            if configuration.authProvider == .aid, case .localDevVPN = source {
+                throw InstallFailure(message: L("aid 模式不支持内置 LocalDevVPN（c1f2 包），请导入带 iTunesMetadata.plist 的 aid 原包"))
             }
 
             var pairingFile: OpaquePointer? = nil
@@ -145,18 +146,79 @@ extension InstallEngine {
             guard let afc else { throw InstallFailure(message: L("AFC 句柄为空")) }
             defer { afc_client_free(afc) }
 
+            // aid-cli reads the IPA's iTunesMetadata.plist DSID when the user
+            // has not set one explicitly. Do the same so c1f2 packages can be
+            // authorized against their original shared account.
+            var effectiveAidDSID = configuration.aidDSID
+            var aidMetadataDSIDFound = false
+            if case .ipaFile(let url) = source {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+
+                let classification = try IPAPersonalizer.classifyIPA(ipaURL: url, log: log)
+                let provider = configuration.authProvider
+                let isLocalGen = provider == .threeU || provider == .i4
+                switch classification.kind {
+                case .mixed:
+                    throw InstallFailure(message: L("IPA 内 SINF selector 混在（c1f2/a775/其他），无法判断包类型"))
+                case .noSINF:
+                    throw InstallFailure(message: L("IPA 中没有 SINF，拒绝安装"))
+                case .c1f2, .a775:
+                    // 内蔵口座の包。aid は原本DSIDが要るので不可。3u/i4 は内蔵鍵で復号しターゲットへ再個性化（同一なら無改変）。
+                    if provider == .aid {
+                        throw InstallFailure(message: L("检测到 c1f2/a775 包；aid 无法授权此类包，请到 设置 → 授权服务 切换到 3uTools 或 i4，或导入 aid 原生 IPA"))
+                    }
+                    log(String(format: L("通道校验通过：授权服务=%@，包类型=%@"), provider.rawValue, classification.kind.rawValue))
+                case .nonC1F2:
+                    // 原本（他口座/自分のDL）。aid は DSID で原様認証。3u/i4 は源凭証で復号して再個性化。
+                    if provider == .aid {
+                        log(String(format: L("通道校验通过：授权服务=%@，包类型=%@"), provider.rawValue, classification.kind.rawValue))
+                    } else if isLocalGen {
+                        let hasSource = !(configuration.sourceCredentialHex ?? "")
+                            .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        if !hasSource {
+                            throw InstallFailure(message: L("检测到原始加密包（非 c1f2/a775）；3uTools/i4 需要先填写源凭证重包，或切换到 aid 原生模式"))
+                        }
+                        log(L("检测到原始加密包，使用源凭证解密后重个性化；如果这是 aid 原生包，请改选 aid 模式"))
+                    }
+                }
+
+                if configuration.authProvider == .aid, configuration.aidDSID == 0 {
+                    if let meta = AidClient.readDSIDFromIPA(url) {
+                        effectiveAidDSID = meta.dsid
+                        aidMetadataDSIDFound = true
+                        let masked = Self.maskedDSID(meta.dsid)
+                        log(String(format: L("aid DSID 自动读取：%@（来源 %@）"), masked, meta.source))
+                    } else {
+                        log(L("IPA 未找到 DSPersonID/PurchaserID，aid DSID 使用 0"))
+                    }
+                }
+            }
+            if configuration.authProvider == .aid, case .ipaFile = source,
+               effectiveAidDSID == 0, !aidMetadataDSIDFound {
+                throw InstallFailure(message: L("aid 原生模式需要 IPA 的 iTunesMetadata.plist 提供 DSPersonID/PurchaserID，或手动填写 aid DSID"))
+            }
+
             // MARK: - Authorize
-            let skipAuth = source != .reauthorize && configuration.skipAuthorization
+            var skipAuth = source != .reauthorize && configuration.skipAuthorization
+            // aid-native packages may belong to different Apple accounts: always
+            // authorize with this IPA's DSID before installing it.
+            if configuration.authProvider == .aid, case .ipaFile = source {
+                skipAuth = false
+            }
             if skipAuth {
                 stageEvent(.authorize, L("使用已保存的设备授权"))
+                log("授权服务=\(configuration.authProvider.rawValue)" + (configuration.authProvider == .aid ? " aidDSID=\(configuration.aidDSID)" : ""))
                 log(L("已授权，跳过 step2 / ATC / step3 在线认证"))
                 onEvent(.progress(1.0))
                 try checkCancelled()
             } else {
                 try performAuthorization(adapter: adapter, handshake: handshake, afc: afc,
                                          udid: udid, fpCert: fpCert, fpDeviceType: fpDeviceType,
-                                         keyTypeSupport: keyTypeSupport, cancelToken: cancelToken,
-                                         airFairEndpoint: configuration.airFairEndpoint,
+                                         keyTypeSupport: keyTypeSupport,
+                                         authProvider: configuration.authProvider,
+                                         aidDSID: effectiveAidDSID,
+                                         cancelToken: cancelToken,
                                          announceProgress: true, stageEvent: stageEvent,
                                          log: log, onEvent: onEvent)
                 try checkCancelled()
@@ -180,7 +242,10 @@ extension InstallEngine {
             let ipaToInstall: URL
             switch source {
             case .localDevVPN:
-                guard let bundled = Bundle.main.url(forResource: bundledLocalDevVPNResource,
+                guard let resourceName = configuration.authProvider.bundledLocalDevVPNResource else {
+                    throw InstallFailure(message: L("aid 模式不支持内置 LocalDevVPN，请导入带 iTunesMetadata.plist 的 aid 原包"))
+                }
+                guard let bundled = Bundle.main.url(forResource: resourceName,
                                                     withExtension: "ipa") else {
                     throw InstallFailure(message: L("内置 LocalDevVPN IPA 缺失"))
                 }
@@ -188,7 +253,7 @@ extension InstallEngine {
                 appName = "LocalDevVPN"
                 bundleID = "com.jkcoxson.LocalDevVPN"
                 let size = (try? bundled.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-                log(String(format: L("使用内置 LocalDevVPN IPA（%d 字节，已针对 3u 授权重新个性化）"), Int(size)))
+                log(String(format: L("使用内置 LocalDevVPN IPA（%d 字节，%@ 授权用预个性化包）"), Int(size), configuration.authProvider.rawValue))
                 onEvent(.progress(1.0))
             case .reauthorize:
                 throw InstallFailure(message: L("重新授权流程不应进入 IPA 处理阶段"))
@@ -198,24 +263,28 @@ extension InstallEngine {
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                 let inputCopy = workDir.appendingPathComponent("input.ipa")
                 try FileManager.default.copyItem(at: url, to: inputCopy)
-                let output = workDir.appendingPathComponent("personalized.ipa")
-                stageEvent(.repackage, L("正在检查并重新个性化 SINF…"))
-                let result = try IPAPersonalizer.personalize(ipaURL: inputCopy,
-                                                             outputURL: output,
-                                                             sourceCredentialHex: configuration.sourceCredentialHex,
-                                                             log: log)
-                appName = result.displayName ?? source.displayName
-                do {
-                    exportedIPAURL = try GeneratedIPAStore.save(output,
-                                                                originalName: result.displayName ?? url.lastPathComponent)
-                    log(String(format: L("已保存 Anonymous c1f2 IPA：%@"), String(exportedIPAURL!.lastPathComponent)))
-                } catch {
-                    throw InstallFailure(message: String(format: L("Anonymous c1f2 IPA 保存失败：%@"), String(error.localizedDescription)))
+                if configuration.authProvider == .aid {
+                    stageEvent(.repackage, L("aid 原生模式：保留原始 SINF，不重包…"))
+                    let info = try IPAPersonalizer.inspectNativeIPA(ipaURL: inputCopy, log: log)
+                    ipaToInstall = inputCopy
+                    appName = info.displayName ?? source.displayName
+                    bundleID = info.bundleIdentifier
+                    log(String(format: L("aid 原生模式：原样安装，发现 %d 个 SINF"), Int(info.sinfCount)))
+                    onEvent(.progress(1.0))
+                } else {
+                    let output = workDir.appendingPathComponent("personalized.ipa")
+                    stageEvent(.repackage, L("正在检查并重新个性化 SINF…"))
+                    let result = try IPAPersonalizer.personalize(ipaURL: inputCopy,
+                                                                 outputURL: output,
+                                                                 target: configuration.authProvider.personalizeTarget ?? .c1f2,
+                                                                 sourceCredentialHex: configuration.sourceCredentialHex,
+                                                                 log: log)
+                    ipaToInstall = output
+                    appName = result.displayName ?? source.displayName
+                    bundleID = result.bundleIdentifier
+                    log(String(format: L("IPA 处理完成：SINF 修改 %d 个，跳过 %d 个（共 %d 个）"), Int(result.modifiedSINFs), Int(result.skippedSINFs), Int(result.totalSINFs)))
+                    onEvent(.progress(1.0))
                 }
-                ipaToInstall = output
-                bundleID = result.bundleIdentifier
-                log(String(format: L("IPA 处理完成：SINF 修改 %d 个，跳过 %d 个（共 %d 个）"), Int(result.modifiedSINFs), Int(result.skippedSINFs), Int(result.totalSINFs)))
-                onEvent(.progress(1.0))
             }
             try checkCancelled()
 
@@ -272,12 +341,15 @@ extension InstallEngine {
             do {
                 skipped = try runInstall()
             } catch let failure as InstallFailure where skipAuth && isKeybagMismatch(failure.message) {
+                log(String(format: L("安装失败：%@"), String(failure.message)))
                 log(L("安装提示 keybag 授权不匹配，回退完整授权同步后重试"))
                 stageEvent(.install, L("授权失效，正在重新授权并重试…"))
                 try performAuthorization(adapter: adapter, handshake: handshake, afc: afc,
                                          udid: udid, fpCert: fpCert, fpDeviceType: fpDeviceType,
-                                         keyTypeSupport: keyTypeSupport, cancelToken: cancelToken,
-                                         airFairEndpoint: configuration.airFairEndpoint,
+                                         keyTypeSupport: keyTypeSupport,
+                                         authProvider: configuration.authProvider,
+                                         aidDSID: effectiveAidDSID,
+                                         cancelToken: cancelToken,
                                          announceProgress: false, stageEvent: stageEvent,
                                          log: log, onEvent: onEvent)
                 try checkCancelled()
@@ -295,8 +367,7 @@ extension InstallEngine {
                                             installed: true,
                                             message: skipped
                                                 ? String(format: L("%@ 已安装，已跳过重复安装"), appName)
-                                                : String(format: L("%@ 已安装"), appName),
-                                            exportedIPAURL: exportedIPAURL)))
+                                                : String(format: L("%@ 已安装"), appName))))
         } catch {
             if !(error is InstallFailure) || (error as? InstallFailure)?.message != L("已取消") {
                 log(String(format: L("阶段 %d 出错：%@"), Int(stage.rawValue), String(error.localizedDescription)))
@@ -313,8 +384,10 @@ extension InstallEngine {
     private static func performAuthorization(adapter: OpaquePointer, handshake: OpaquePointer,
                                              afc: OpaquePointer, udid: String,
                                              fpCert: Data, fpDeviceType: UInt32,
-                                             keyTypeSupport: UInt32, cancelToken: CancelToken,
-                                             airFairEndpoint: AirFairEndpoint,
+                                             keyTypeSupport: UInt32,
+                                             authProvider: InstallEngine.AuthProvider,
+                                             aidDSID: Int64,
+                                             cancelToken: CancelToken,
                                              announceProgress: Bool,
                                              stageEvent: (InstallStage, String) -> Void,
                                              log: @escaping (String) -> Void,
@@ -325,10 +398,32 @@ extension InstallEngine {
         func progress(_ value: Double) {
             if announceProgress { onEvent(.progress(value)) }
         }
-        if announceProgress { stageEvent(.authorize, L("正在向 3u 验证设备…")) }
-        let threeU = ThreeUClient(endpoint: airFairEndpoint)
-        let step2 = try threeU.step2(udid: udid, log: log)
-        log(String(format: L("step2 通过：value=0x%08x Grappa %d 字节"), step2.value, step2.grappa.count))
+
+        log("授权服务=\(authProvider.rawValue)" + (authProvider == .aid ? " aidDSID=\(aidDSID)" : ""))
+        // 3u と i4 は同じ PackType プロトコル。エンドポイントだけ切り替える。
+        let threeU: ThreeUClient? = (authProvider == .threeU || authProvider == .i4)
+            ? ThreeUClient(server: authProvider == .i4 ? .i4 : .threeU) : nil
+        let aid: AidClient? = authProvider == .aid ? AidClient() : nil
+        var step2Value: UInt32 = 0
+        var aidSessionID: Int64 = 0
+        let hostGrappa: Data
+
+        if let threeU {
+            if announceProgress { stageEvent(.authorize, L("正在向 3u 验证设备…")) }
+            let step2 = try threeU.step2(udid: udid, log: log)
+            log(String(format: L("step2 通过：value=0x%08x Grappa %d 字节"), step2.value, step2.grappa.count))
+            step2Value = step2.value
+            hostGrappa = step2.grappa
+        } else if let aid {
+            if announceProgress { stageEvent(.authorize, L("正在向 aid 验证设备…")) }
+            let grappa = try aid.generateGrappa(udid: udid, log: log)
+            log(String(format: L("aid GenerateGrappa 通过：Grappa %d 字节（session %lld）"),
+                       Int(grappa.grappa.count), grappa.sessionID))
+            aidSessionID = grappa.sessionID
+            hostGrappa = grappa.grappa
+        } else {
+            throw InstallFailure(message: L("授权服务配置无效"))
+        }
         progress(0.25)
         try checkCancelled()
 
@@ -344,7 +439,7 @@ extension InstallEngine {
         defer { if let atcStreamRaw { idevice_stream_free(atcStreamRaw) } }
 
         let atcConnection = AtcConnection(adapterStream: atcStream, log: log)
-        let atcResult = AtcHandshake.run(connection: atcConnection, grappa: step2.grappa,
+        let atcResult = AtcHandshake.run(connection: atcConnection, grappa: hostGrappa,
                                          timeout: 30, cancelToken: cancelToken,
                                          rsdCheckinLabel: "3uFPSync", log: log)
         let outcome: AtcHandshake.Outcome
@@ -364,27 +459,71 @@ extension InstallEngine {
         log(String(format: L("读取 afsync.rq=%d 字节，afsync.rq.sig=%d 字节"), Int(rq.count), Int(rqSig.count)))
         progress(0.65)
 
-        if announceProgress { stageEvent(.authorize, L("正在提交 step3 授权…")) }
-        let step3 = try threeU.step3(deviceType: fpDeviceType, keyTypeSupport: keyTypeSupport,
-                                     step2Value: step2.value, udid: udid,
-                                     certificate: fpCert, readyGrappa: readyGrappa,
-                                     rq: rq, rqSig: rqSig, log: log)
-        if !step3.crcMatches { log(L("警告：step3 响应 CRC 不匹配（继续）")) }
-        log(String(format: L("step3 通过：afsync.rs=%d 字节，afsync.rs.sig=%d 字节"), Int(step3.rs.count), Int(step3.rsSig.count)))
+        let rs: Data
+        let rsSig: Data
+        var numbers: Data? = nil
+
+        if let threeU {
+            if announceProgress { stageEvent(.authorize, L("正在提交 step3 授权…")) }
+            let step3 = try threeU.step3(deviceType: fpDeviceType, keyTypeSupport: keyTypeSupport,
+                                         step2Value: step2Value, udid: udid,
+                                         certificate: fpCert, readyGrappa: readyGrappa,
+                                         rq: rq, rqSig: rqSig, log: log)
+            if !step3.crcMatches { log(L("警告：step3 响应 CRC 不匹配（继续）")) }
+            log(String(format: L("step3 通过：afsync.rs=%d 字节，afsync.rs.sig=%d 字节"),
+                       Int(step3.rs.count), Int(step3.rsSig.count)))
+            rs = step3.rs
+            rsSig = step3.rsSig
+            numbers = step3.numbers
+        } else if let aid {
+            if announceProgress { stageEvent(.authorize, L("正在提交 aid 生成 afsync.rs…")) }
+            let step3 = try aid.generateRS(deviceType: fpDeviceType,
+                                           keyTypeSupport: keyTypeSupport,
+                                           udid: udid,
+                                           certificate: fpCert,
+                                           readyGrappa: readyGrappa,
+                                           rq: rq,
+                                           rqSig: rqSig,
+                                           sessionID: aidSessionID,
+                                           dsid: aidDSID,
+                                           log: log)
+            log(String(format: L("aid GenerateRS 通过：afsync.rs=%d 字节，afsync.rs.sig=%d 字节"),
+                       Int(step3.rs.count), Int(step3.rsSig.count)))
+            rs = step3.rs
+            rsSig = step3.rsSig
+        } else {
+            throw InstallFailure(message: L("授权服务配置无效"))
+        }
         progress(0.8)
 
-        try AfcIO.writeFile(client: afc, path: "/AirFair/sync/afsync.rs", data: step3.rs)
-        try AfcIO.writeFile(client: afc, path: "/AirFair/sync/afsync.rs.sig", data: step3.rsSig)
+        try AfcIO.writeFile(client: afc, path: "/AirFair/sync/afsync.rs", data: rs)
+        try AfcIO.writeFile(client: afc, path: "/AirFair/sync/afsync.rs.sig", data: rsSig)
         log(L("已写入 /AirFair/sync/afsync.rs 与 .sig"))
 
-        switch AtcHandshake.finishSync(connection: atcConnection, cancelToken: cancelToken, log: log) {
+        // aid's reference client finishes a Keybag-only sync:
+        // SyncTypes = {"Keybag": 1}, empty DataclassAnchors. 3u's captured
+        // client used the media sync types; keep those for the 3u provider.
+        let finishSyncTypes: [String: Int] = authProvider == .aid
+            ? ["Keybag": 1]
+            : ["VoiceMemo": 1, "Ringtone": 1, "Media": 1]
+        let finishAnchors: [String: String] = authProvider == .aid
+            ? [:]
+            : ["Data": "0", "Book": "0", "Media": "0"]
+        log("FinishedSyncingMetadata SyncTypes=\(finishSyncTypes) DataclassAnchors=\(finishAnchors)")
+        switch AtcHandshake.finishSync(connection: atcConnection, cancelToken: cancelToken,
+                                       syncTypes: finishSyncTypes,
+                                       dataclassAnchors: finishAnchors, log: log) {
         case .success:
             log(L("FinishedSyncingMetadata 已发送"))
         case .failure(let failure):
             throw InstallFailure(message: failure.message)
         }
-        log(L("授权同步完成") + (step3.numbers.isEmpty ? ""
-            : "（auth numbers: \(String(decoding: step3.numbers, as: UTF8.self))）"))
+        if let numbers {
+            let suffix = numbers.isEmpty ? "" : "（auth numbers: \(String(decoding: numbers, as: UTF8.self))）"
+            log(L("授权同步完成") + suffix)
+        } else {
+            log(L("aid 授权同步完成"))
+        }
         progress(1.0)
         onEvent(.authorized(udid: udid))
         idevice_stream_free(atcStream)
@@ -658,6 +797,12 @@ extension InstallEngine {
         let detail = AfcIO.describe(err)
         idevice_error_free(err)
         return InstallFailure(message: detail)
+    }
+
+    private static func maskedDSID(_ dsid: Int64) -> String {
+        let text = String(dsid)
+        if text.count <= 4 { return text }
+        return "***" + String(text.suffix(4))
     }
 
     private static func withSockaddr(ip: String, port: UInt16,

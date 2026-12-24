@@ -63,7 +63,9 @@ enum IPAPersonalizer {
     /// 同步执行，调用方应在后台队列调用。
     static func personalize(ipaURL: URL,
                             outputURL: URL,
+                            target: SINFProcessor.Target = .c1f2,
                             sourceCredentialHex: String? = nil,
+                            stripMetadata: Bool = true,
                             log: @escaping (String) -> Void) throws -> IPAPersonalizeResult {
         log(String(format: L("打开 IPA：%@"), String(ipaURL.lastPathComponent)))
         let trimmedSource = sourceCredentialHex?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -103,7 +105,7 @@ enum IPAPersonalizer {
             let entry = archive.entries[index]
             let oldData = try archive.readEntryPayload(index: index, maxBytes: maxSINFBytes)
             let outcome = try SINFProcessor.process(sinfData: oldData,
-                                                       credentialHex: credentialHex,
+                                                       target: target,
                                                        sourceCredentialHex: sourceCredential) { message in
                 log("[\(entry.nameString)] \(message)")
             }
@@ -123,7 +125,17 @@ enum IPAPersonalizer {
             log(L("IPA 中没有 SINF：拒绝安装未加密 / 已解密的 IPA"))
             throw IPAPersonalizerError.unencryptedIPA
         }
-        try ZipArchive.writeRewritten(archive: archive, replacements: replacements, outputURL: outputURL, log: log)
+        // 匿名化: iTunesMetadata.plist（購入者 DSID / Apple ID / 氏名を含む）を出力から除去。
+        // c1f2/a775 経路は DSID 不要なので安全に落とせ、配布品と同じ素性ゼロの構造になる。
+        var drop: Set<Int> = []
+        if stripMetadata {
+            for i in archive.entries.indices
+            where archive.entries[i].nameString.lowercased().hasSuffix("itunesmetadata.plist") {
+                drop.insert(i)
+                log(String(format: L("匿名化：移除 %@"), String(archive.entries[i].nameString)))
+            }
+        }
+        try ZipArchive.writeRewritten(archive: archive, replacements: replacements, drop: drop, outputURL: outputURL, log: log)
         log(String(format: L("已输出：%@"), String(outputURL.path)))
 
         return IPAPersonalizeResult(
@@ -133,6 +145,108 @@ enum IPAPersonalizer {
             skippedSINFs: skippedCount,
             totalSINFs: sinfIndices.count
         )
+    }
+
+    enum IPAClassification: String {
+        case c1f2
+        case a775
+        case nonC1F2
+        case mixed
+        case noSINF
+    }
+
+    struct IPAClassificationResult {
+        let kind: IPAClassification
+        let sinfCount: Int
+        let c1f2Count: Int
+        let a775Count: Int
+        let otherCount: Int
+    }
+
+    /// Classify an IPA from the outer SINF selectors only (no decryption).
+    /// c1f2 target: user=e3cfae50, key=00000002 (3uTools repackaged).
+    static func classifyIPA(ipaURL: URL, log: (String) -> Void) throws -> IPAClassificationResult {
+        let archive: ZipArchive
+        do {
+            archive = try ZipArchive(url: ipaURL)
+        } catch {
+            throw IPAPersonalizerError.ioFailed(String(format: L("无法打开 %@：%@"), String(ipaURL.lastPathComponent), String(error.localizedDescription)))
+        }
+        defer { archive.close() }
+        let sinfIndices = archive.entries.indices.filter {
+            archive.entries[$0].nameString.lowercased().hasSuffix(".sinf")
+        }
+        guard !sinfIndices.isEmpty else {
+            log(L("IPA 类型识别：没有 SINF"))
+            return IPAClassificationResult(kind: .noSINF, sinfCount: 0, c1f2Count: 0, a775Count: 0, otherCount: 0)
+        }
+        var c1f2Count = 0
+        var a775Count = 0
+        var otherCount = 0
+        let c1f2User = Data(SINFProcessor.Target.c1f2.user)
+        let c1f2Key = Data(SINFProcessor.Target.c1f2.key)
+        let a775User = Data(SINFProcessor.Target.a775.user)
+        let a775Key = Data(SINFProcessor.Target.a775.key)
+        for index in sinfIndices {
+            let entry = archive.entries[index]
+            let data = try archive.readEntryPayload(index: index, maxBytes: maxSINFBytes)
+            do {
+                let identity = try SINFProcessor.outerIdentity(sinfData: data)
+                if identity.user == c1f2User && identity.key == c1f2Key {
+                    c1f2Count += 1
+                } else if identity.user == a775User && identity.key == a775Key {
+                    a775Count += 1
+                } else {
+                    otherCount += 1
+                }
+            } catch {
+                log(String(format: L("[%@] 读取 SINF 外层 selector 失败：%@"), String(entry.nameString), String(error.localizedDescription)))
+                otherCount += 1
+            }
+        }
+        let kind: IPAClassification
+        if c1f2Count == sinfIndices.count {
+            kind = .c1f2
+        } else if a775Count == sinfIndices.count {
+            kind = .a775
+        } else if otherCount == sinfIndices.count {
+            kind = .nonC1F2
+        } else {
+            kind = .mixed
+        }
+        log(String(format: L("IPA 类型识别：SINF=%d，c1f2=%d，a775=%d，其他=%d"), Int(sinfIndices.count), Int(c1f2Count), Int(a775Count), Int(otherCount)))
+        return IPAClassificationResult(kind: kind, sinfCount: sinfIndices.count,
+                                       c1f2Count: c1f2Count, a775Count: a775Count, otherCount: otherCount)
+    }
+
+    struct NativeIPAInfo {
+        let bundleIdentifier: String?
+        let displayName: String?
+        let sinfCount: Int
+    }
+
+    /// Inspect an original encrypted App Store IPA for aid-native installation.
+    /// Does not decrypt or rewrite SINF; only verifies that encrypted SINF
+    /// records exist and reads the main app metadata.
+    static func inspectNativeIPA(ipaURL: URL, log: (String) -> Void) throws -> NativeIPAInfo {
+        let archive: ZipArchive
+        do {
+            archive = try ZipArchive(url: ipaURL)
+        } catch {
+            throw IPAPersonalizerError.ioFailed(String(format: L("无法打开 %@：%@"), String(ipaURL.lastPathComponent), String(error.localizedDescription)))
+        }
+        defer { archive.close() }
+        let sinfIndices = archive.entries.indices.filter {
+            archive.entries[$0].nameString.lowercased().hasSuffix(".sinf")
+        }
+        log(String(format: L("aid 原生模式：发现 %d 个 SINF，保持原包不重包"), Int(sinfIndices.count)))
+        guard !sinfIndices.isEmpty else {
+            throw IPAPersonalizerError.unencryptedIPA
+        }
+        let metadata = readInfoPlistMetadata(from: archive, log: log)
+        return NativeIPAInfo(bundleIdentifier: metadata.bundleIdentifier,
+                             displayName: metadata.displayName,
+                             sinfCount: sinfIndices.count)
     }
 
     private static func readInfoPlistMetadata(from archive: ZipArchive, log: (String) -> Void) -> (bundleIdentifier: String?, displayName: String?) {

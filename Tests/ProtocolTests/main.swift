@@ -319,6 +319,59 @@ let lockdownData = try! PropertyListSerialization.data(fromPropertyList: lockdow
 expect(PairingRecord.detectKind(data: lockdownData) == .lockdown, "lockdown record detected")
 expect(PairingRecord.detectKind(data: Data("not a plist".utf8)) == nil, "garbage rejected")
 
+// MARK: - aid protocol
+
+let aidGrappaBody = try! AidProtocol.makeGenerateGrappaBody(udid: "00008110-000A1C2E0E61801E")
+let aidGrappaObject = try! JSONSerialization.jsonObject(with: aidGrappaBody) as! [String: Any]
+expect(aidGrappaObject["udid"] as? String == "00008110-000A1C2E0E61801E", "aid request preserves raw UDID")
+expectThrows("aid request rejects non-hex UDID") {
+    _ = try AidProtocol.makeGenerateGrappaBody(udid: "not-a-udid")
+}
+let aidGrappaJSON = Data("{\"ret\":true,\"grappaData\":\"AQFk\",\"grappa_session_id\":3986876818}".utf8)
+let aidGrappa = try! AidProtocol.parseGenerateGrappaResponse(aidGrappaJSON)
+expect(aidGrappa.grappa == Data([0x01, 0x01, 0x64]), "aid grappa base64 decoded")
+expect(aidGrappa.sessionID == 3986876818, "aid session id parsed as 64-bit")
+expectThrows("aid grappa ret=false throws") {
+    _ = try AidProtocol.parseGenerateGrappaResponse(Data("{\"ret\":false,\"msg\":\"bad\"}".utf8))
+}
+expectThrows("aid grappa invalid base64 throws") {
+    _ = try AidProtocol.parseGenerateGrappaResponse(Data("{\"ret\":true,\"grappaData\":\"!!!\",\"grappa_session_id\":1}".utf8))
+}
+let aidRSBody = try! AidProtocol.makeGenerateRSBody(
+    deviceType: 332, keyTypeSupport: 1004, udid: "00008110-000A1C2E0E61801E",
+    certificate: Data([1, 2, 3]), readyGrappa: Data([4, 5, 6]),
+    rq: Data([7, 8]), rqSig: Data([9]), sessionID: 3986876818, dsid: 0)
+let aidRSObject = try! JSONSerialization.jsonObject(with: aidRSBody) as! [String: Any]
+expect((aidRSObject["fair_device_type"] as? NSNumber)?.intValue == 332, "aid RS device type")
+expect((aidRSObject["KeyTypeSupportVersion"] as? NSNumber)?.intValue == 1004, "aid RS key type support")
+expect((aidRSObject["dsid"] as? NSNumber)?.int64Value == 0, "aid RS dsid=0 allowed")
+expect(aidRSObject["fair_play_guid"] as? String == "00008110-000A1C2E0E61801E", "aid RS preserves raw GUID")
+expect(aidRSObject["grappa"] as? String == Data([4, 5, 6]).base64EncodedString(), "aid RS grappa base64")
+let aidRS = try! AidProtocol.parseGenerateRSResponse(
+    Data("{\"ret\":true,\"rs_data\":\"AQID\",\"rs_sig_data\":\"BAU=\"}".utf8))
+expect(aidRS.rs == Data([1, 2, 3]) && aidRS.rsSig == Data([4, 5]), "aid RS base64 decoded")
+expectThrows("aid RS missing sig throws") {
+    _ = try AidProtocol.parseGenerateRSResponse(Data("{\"ret\":true,\"rs_data\":\"AQID\"}".utf8))
+}
+
+// MARK: - aid IPA metadata DSID
+
+let metaTop = try! PropertyListSerialization.data(fromPropertyList: [
+    "DSPersonID": NSNumber(value: 123456789),
+    "PurchaserID": NSNumber(value: 987654321),
+] as [String: Any], format: .binary, options: 0)
+let metaTopResult = AidProtocol.extractDSID(fromITunesMetadata: metaTop)
+expect(metaTopResult?.dsid == 123456789 && metaTopResult?.source == "DSPersonID", "aid metadata top-level DSPersonID")
+let metaNested = try! PropertyListSerialization.data(fromPropertyList: [
+    "com.apple.iTunesStore.downloadInfo": [
+        "accountInfo": ["DSPersonID": NSNumber(value: 18337203647)]
+    ]
+] as [String: Any], format: .binary, options: 0)
+let metaNestedResult = AidProtocol.extractDSID(fromITunesMetadata: metaNested)
+expect(metaNestedResult?.dsid == 18337203647, "aid metadata nested accountInfo DSPersonID")
+expect(AidProtocol.extractDSID(fromITunesMetadata: Data("not a plist".utf8)) == nil,
+       "aid metadata garbage rejected")
+
 if failures == 0 {
     print("ALL TESTS PASSED")
     exit(0)

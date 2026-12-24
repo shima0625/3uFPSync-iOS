@@ -94,6 +94,17 @@ struct InstallView: View {
                                    },
                                    onCancel: { showIPAImporter = false })
             }
+            .sheet(isPresented: Binding(get: { !model.generatedExportURLs.isEmpty },
+                                        set: { if !$0 { model.clearGeneratedExport() } })) {
+                DocumentExporterView(urls: model.generatedExportURLs,
+                                     onFinish: { model.clearGeneratedExport() })
+            }
+            .alert(L("生成失败"), isPresented: Binding(get: { model.generateError != nil },
+                                                   set: { if !$0 { model.generateError = nil } })) {
+                Button(L("好"), role: .cancel) { model.generateError = nil }
+            } message: {
+                Text(model.generateError ?? "")
+            }
             .alert(L("选择 IPA 失败"), isPresented: selectionErrorBinding) {
                 Button(L("好"), role: .cancel) { model.selectionError = nil }
             } message: {
@@ -367,7 +378,7 @@ struct InstallView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(L("安装 LocalDevVPN"))
                             .font(.cardTitle)
-                        Text(L("安装内置的 LocalDevVPN（已针对 3u 授权重新个性化），自动完成授权同步、SINF 处理、上传与安装。"))
+                        Text(L("安装内置的 LocalDevVPN：3uTools 模式用 c1f2 包，i4 模式用 a775 包（LiveContainer 版）；aid 模式不支持内置包，请导入 aid 原生 IPA。"))
                             .font(.cardBody)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -389,7 +400,7 @@ struct InstallView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(L("安装 IPA 文件"))
                             .font(.cardTitle)
-                        Text(L("选择 App Store 已下架的加密 IPA（需 3u/c1f2 凭证加密）；未加密或已解密的 IPA 不提供安装。可多选，支持从其它 App 分享导入。"))
+                        Text(L("选择 App Store 原始加密 IPA：aid 模式需带 iTunesMetadata DSID（非 c1f2），直接原样安装；3uTools 模式安装 c1f2 包。通道与包类型不匹配会提示；未加密或已解密 IPA 不可安装。可多选，支持从其它 App 分享导入。"))
                             .font(.cardBody)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -427,10 +438,28 @@ struct InstallView: View {
                     showIPAImporter = true
                 }
                 if !model.importedIPAs.isEmpty {
-                    PrimaryActionButton(title: L("安装 IPA"), systemImage: "arrow.down.app") {
-                        model.installSelectedIPAs()
+                    Toggle(isOn: $model.generateOnly) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L("仅生成（不安装）"))
+                                .font(.rowTitleMedium)
+                            Text(L("按当前授权服务（3uTools→c1f2 / i4→a775）在本机生成匿名包并导出，不需要配对；aid 模式不支持生成。"))
+                                .font(.rowCaption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
-                    .disabled(!model.hasPairing || model.selectedIPAs.isEmpty)
+                    .tint(Theme.accent)
+                    if model.generateOnly {
+                        PrimaryActionButton(title: L("生成并导出"), systemImage: "square.and.arrow.up") {
+                            model.generateSelectedIPAs()
+                        }
+                        .disabled(model.selectedIPAs.isEmpty || model.isGenerating)
+                    } else {
+                        PrimaryActionButton(title: L("安装 IPA"), systemImage: "arrow.down.app") {
+                            model.installSelectedIPAs()
+                        }
+                        .disabled(!model.hasPairing || model.selectedIPAs.isEmpty)
+                    }
                 }
             }
         }
@@ -551,14 +580,6 @@ struct InstallView: View {
                                     title: model.activeSource == .reauthorize ? L("授权未完成") : L("安装未完成"),
                                     message: error,
                                     tint: Theme.danger)
-                    }
-                    if let exportedIPAURL = model.report?.exportedIPAURL {
-                        ShareLink(item: exportedIPAURL) {
-                            Label(L("导出 Anonymous c1f2 IPA"), systemImage: "square.and.arrow.up")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Theme.accent)
                     }
                     VStack(spacing: 10) {
                         if model.activeSource != nil {
@@ -733,12 +754,6 @@ struct InstallView: View {
                                         .foregroundStyle(.secondary)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
-                                if let exportedIPAURL = report.exportedIPAURL {
-                                    ShareLink(item: exportedIPAURL) {
-                                        Label(L("导出"), systemImage: "square.and.arrow.up")
-                                            .font(.rowCaption.weight(.semibold))
-                                    }
-                                }
                             }
                             Spacer(minLength: 0)
                         }
@@ -782,15 +797,6 @@ struct InstallView: View {
                     }
                     if !report.message.isEmpty {
                         DetailRow(label: L("结果"), value: report.message)
-                    }
-                    if let exportedIPAURL = report.exportedIPAURL {
-                        ShareLink(item: exportedIPAURL) {
-                            Label(L("导出"), systemImage: "square.and.arrow.up")
-                                .frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Theme.accent)
-                        .accessibilityLabel(L("导出 Anonymous c1f2 IPA"))
                     }
                 }
                 .padding(12)
