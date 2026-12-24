@@ -156,27 +156,30 @@ extension InstallEngine {
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
 
                 let classification = try IPAPersonalizer.classifyIPA(ipaURL: url, log: log)
+                let provider = configuration.authProvider
+                let isLocalGen = provider == .threeU || provider == .i4
                 switch classification.kind {
                 case .mixed:
-                    throw InstallFailure(message: L("IPA 内 SINF selector 不一致，无法判断是 c1f2 还是 aid 原生包"))
+                    throw InstallFailure(message: L("IPA 内 SINF selector 混在（c1f2/a775/其他），无法判断包类型"))
                 case .noSINF:
                     throw InstallFailure(message: L("IPA 中没有 SINF，拒绝安装"))
-                case .c1f2:
-                    if configuration.authProvider == .aid {
-                        throw InstallFailure(message: L("检测到 c1f2 / 3uTools 包；当前授权服务是 aid，aid 无法正确授权 c1f2 包，请到 设置 → 授权服务 切换到 3uTools"))
+                case .c1f2, .a775:
+                    // 内蔵口座の包。aid は原本DSIDが要るので不可。3u/i4 は内蔵鍵で復号しターゲットへ再個性化（同一なら無改変）。
+                    if provider == .aid {
+                        throw InstallFailure(message: L("检测到 c1f2/a775 包；aid 无法授权此类包，请到 设置 → 授权服务 切换到 3uTools 或 i4，或导入 aid 原生 IPA"))
                     }
-                    log(String(format: L("通道校验通过：授权服务=%@，包类型=%@"), configuration.authProvider.rawValue, classification.kind.rawValue))
+                    log(String(format: L("通道校验通过：授权服务=%@，包类型=%@"), provider.rawValue, classification.kind.rawValue))
                 case .nonC1F2:
-                    if configuration.authProvider == .aid {
-                        log(String(format: L("通道校验通过：授权服务=%@，包类型=%@"), configuration.authProvider.rawValue, classification.kind.rawValue))
-                    }
-                    if configuration.authProvider == .threeU {
+                    // 原本（他口座/自分のDL）。aid は DSID で原様認証。3u/i4 は源凭証で復号して再個性化。
+                    if provider == .aid {
+                        log(String(format: L("通道校验通过：授权服务=%@，包类型=%@"), provider.rawValue, classification.kind.rawValue))
+                    } else if isLocalGen {
                         let hasSource = !(configuration.sourceCredentialHex ?? "")
                             .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         if !hasSource {
-                            throw InstallFailure(message: L("检测到非 c1f2 / aid 原生包；当前授权服务是 3uTools，请切换到 aid 模式，或填写源凭证后重包"))
+                            throw InstallFailure(message: L("检测到原始加密包（非 c1f2/a775）；3uTools/i4 需要先填写源凭证重包，或切换到 aid 原生模式"))
                         }
-                        log(L("检测到非 c1f2 包，使用源凭证重包；如果这是 aid 原生包，请改选 aid 模式"))
+                        log(L("检测到原始加密包，使用源凭证解密后重个性化；如果这是 aid 原生包，请改选 aid 模式"))
                     }
                 }
 
@@ -239,7 +242,10 @@ extension InstallEngine {
             let ipaToInstall: URL
             switch source {
             case .localDevVPN:
-                guard let bundled = Bundle.main.url(forResource: bundledLocalDevVPNResource,
+                guard let resourceName = configuration.authProvider.bundledLocalDevVPNResource else {
+                    throw InstallFailure(message: L("aid 模式不支持内置 LocalDevVPN，请导入带 iTunesMetadata.plist 的 aid 原包"))
+                }
+                guard let bundled = Bundle.main.url(forResource: resourceName,
                                                     withExtension: "ipa") else {
                     throw InstallFailure(message: L("内置 LocalDevVPN IPA 缺失"))
                 }
@@ -247,7 +253,7 @@ extension InstallEngine {
                 appName = "LocalDevVPN"
                 bundleID = "com.jkcoxson.LocalDevVPN"
                 let size = (try? bundled.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-                log(String(format: L("使用内置 LocalDevVPN IPA（%d 字节，已针对 3u 授权重新个性化）"), Int(size)))
+                log(String(format: L("使用内置 LocalDevVPN IPA（%d 字节，%@ 授权用预个性化包）"), Int(size), configuration.authProvider.rawValue))
                 onEvent(.progress(1.0))
             case .reauthorize:
                 throw InstallFailure(message: L("重新授权流程不应进入 IPA 处理阶段"))
@@ -270,6 +276,7 @@ extension InstallEngine {
                     stageEvent(.repackage, L("正在检查并重新个性化 SINF…"))
                     let result = try IPAPersonalizer.personalize(ipaURL: inputCopy,
                                                                  outputURL: output,
+                                                                 target: configuration.authProvider.personalizeTarget ?? .c1f2,
                                                                  sourceCredentialHex: configuration.sourceCredentialHex,
                                                                  log: log)
                     ipaToInstall = output
@@ -393,7 +400,9 @@ extension InstallEngine {
         }
 
         log("授权服务=\(authProvider.rawValue)" + (authProvider == .aid ? " aidDSID=\(aidDSID)" : ""))
-        let threeU: ThreeUClient? = authProvider == .threeU ? ThreeUClient() : nil
+        // 3u と i4 は同じ PackType プロトコル。エンドポイントだけ切り替える。
+        let threeU: ThreeUClient? = (authProvider == .threeU || authProvider == .i4)
+            ? ThreeUClient(server: authProvider == .i4 ? .i4 : .threeU) : nil
         let aid: AidClient? = authProvider == .aid ? AidClient() : nil
         var step2Value: UInt32 = 0
         var aidSessionID: Int64 = 0

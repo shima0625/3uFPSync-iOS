@@ -156,7 +156,7 @@ final class ZipArchive {
 
     // MARK: - Rewriting
 
-    static func writeRewritten(archive: ZipArchive, replacements: [Int: Data], outputURL: URL, log: (String) -> Void) throws {
+    static func writeRewritten(archive: ZipArchive, replacements: [Int: Data], drop: Set<Int> = [], outputURL: URL, log: (String) -> Void) throws {
         let tempURL = try makeTempURL(for: outputURL)
         let outHandle: FileHandle
         do {
@@ -172,6 +172,7 @@ final class ZipArchive {
             written.reserveCapacity(archive.entries.count)
 
             for (index, entry) in archive.entries.enumerated() {
+                if drop.contains(index) { continue }
                 let local = try archive.localHeader(for: entry)
                 let replacement = replacements[index]
                 let localFlags = local.flags & ~UInt16(0x0008)

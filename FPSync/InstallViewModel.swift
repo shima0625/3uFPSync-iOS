@@ -41,6 +41,14 @@ final class InstallViewModel: ObservableObject {
     @Published private(set) var importedIPAs: [SelectedIPA] = []
     @Published private(set) var selectedIPAIDs: Set<UUID> = []
     @Published var selectionError: String?
+
+    // 生成のみ（インストールしない）導線。端末・配対は不要。
+    @Published var generateOnly = false
+    @Published private(set) var isGenerating = false
+    @Published var generateError: String?
+    @Published private(set) var lastGeneratedSummary: String?
+    /// 生成物の書き出しシートを開くトリガ。空でなければエクスポートピッカーを表示する。
+    @Published private(set) var generatedExportURLs: [URL] = []
     @Published private(set) var batchReports: [InstallReport] = []
     @Published private(set) var batchTotal = 0
     @Published private(set) var batchIndex = 0
@@ -444,6 +452,83 @@ final class InstallViewModel: ObservableObject {
             return
         }
         startBatch(items)
+    }
+
+    /// インストールせずに、選択中の IPA を選択中の授权服务（3u→c1f2 / i4→a775）の
+    /// 匿名パッケージへローカル生成し、書き出しピッカーへ渡す。aid は生成非対応。
+    func generateSelectedIPAs() {
+        guard !isGenerating, !isInstalling else { return }
+        let items = selectedIPAs
+        guard !items.isEmpty else {
+            selectionError = L("请选择要生成的 IPA")
+            return
+        }
+        let defaults = UserDefaults.standard
+        let provider = InstallEngine.AuthProvider(
+            rawValue: defaults.string(forKey: "authProvider") ?? "aid") ?? .aid
+        guard let target = provider.personalizeTarget else {
+            generateError = L("aid 模式不生成匿名包（原样安装）。请切换到 3uTools（c1f2）或 i4（a775）后再生成。")
+            return
+        }
+        for item in items where !FileManager.default.fileExists(atPath: item.fileURL.path) {
+            generateError = L("所选 IPA 文件已不可用，请重新选择。")
+            return
+        }
+        let source = CredentialStore.load().trimmingCharacters(in: .whitespacesAndNewlines)
+        let sourceHex = source.isEmpty ? nil : source
+        let targetName = target.user == SINFProcessor.Target.a775.user ? "a775" : "c1f2"
+
+        isGenerating = true
+        generateError = nil
+        generatedExportURLs = []
+        lastGeneratedSummary = nil
+        appendLog(String(format: L("=== 开始本地生成 %d 个 %@ 包（不安装、不需要配对） ==="), Int(items.count), targetName))
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let dir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("fpsync-generated-\(UUID().uuidString)")
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            var outputs: [URL] = []
+            var errors: [String] = []
+            for item in items {
+                let base = (item.originalName as NSString).deletingPathExtension
+                let out = dir.appendingPathComponent("\(base).\(targetName).ipa")
+                do {
+                    let result = try IPAPersonalizer.personalize(
+                        ipaURL: item.fileURL, outputURL: out,
+                        target: target, sourceCredentialHex: sourceHex, stripMetadata: true,
+                        log: { line in DispatchQueue.main.async { self?.appendLog(line) } })
+                    outputs.append(out)
+                    DispatchQueue.main.async {
+                        self?.appendLog(String(format: L("已生成 %@（SINF 改写 %d / 跳过 %d）"),
+                                               out.lastPathComponent, Int(result.modifiedSINFs), Int(result.skippedSINFs)))
+                    }
+                } catch {
+                    errors.append("\(item.originalName): \(error.localizedDescription)")
+                    DispatchQueue.main.async {
+                        self?.appendLog(String(format: L("生成失败 %@：%@"),
+                                               String(item.originalName), String(error.localizedDescription)))
+                    }
+                }
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.isGenerating = false
+                if outputs.isEmpty {
+                    self.generateError = errors.first ?? L("生成失败")
+                } else {
+                    self.generatedExportURLs = outputs
+                    self.lastGeneratedSummary = String(format: L("已生成 %d 个 %@ 包，请选择保存位置"),
+                                                       Int(outputs.count), targetName)
+                    if !errors.isEmpty { self.generateError = errors.joined(separator: "\n") }
+                }
+            }
+        }
+    }
+
+    /// 書き出しシートを閉じるときに呼ぶ（トリガをクリア）。
+    func clearGeneratedExport() {
+        generatedExportURLs = []
     }
 
     private func startBatch(_ items: [SelectedIPA]) {

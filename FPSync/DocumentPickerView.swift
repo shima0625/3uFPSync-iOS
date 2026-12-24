@@ -38,3 +38,33 @@ struct DocumentPickerView: UIViewControllerRepresentable {
         }
     }
 }
+
+/// 生成した IPA を「ファイル」アプリ等へ書き出すためのエクスポート用ピッカー。
+/// インストールせずに生成物を保存・共有する導線で使う。
+struct DocumentExporterView: UIViewControllerRepresentable {
+    let urls: [URL]
+    let onFinish: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onFinish) }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forExporting: urls, asCopy: true)
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let onFinish: () -> Void
+        init(_ onFinish: @escaping () -> Void) { self.onFinish = onFinish }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            onFinish()
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            onFinish()
+        }
+    }
+}

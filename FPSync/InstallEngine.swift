@@ -67,7 +67,26 @@ enum InstallEvent {
 enum InstallEngine {
     enum AuthProvider: String {
         case threeU = "threeu"
+        case i4 = "i4"
         case aid = "aid"
+
+        /// この経路でローカル再個性化するターゲット口座。aid は再個性化せず原本DSIDをサーバ認証する。
+        var personalizeTarget: SINFProcessor.Target? {
+            switch self {
+            case .threeU: return .c1f2
+            case .i4: return .a775
+            case .aid: return nil
+            }
+        }
+
+        /// 内蔵 LocalDevVPN のバンドルリソース名（経路ごとに事前個性化済み）。aid は原本が必要なので無し。
+        var bundledLocalDevVPNResource: String? {
+            switch self {
+            case .threeU: return "LocalDevVPN_1.3.0.c1f2"
+            case .i4: return "LocalDevVPN_1.3.0.a775"
+            case .aid: return nil
+            }
+        }
     }
 
     struct Configuration {
@@ -87,8 +106,6 @@ enum InstallEngine {
         var aidDSID: Int64 = 0
     }
 
-    /// Name of the IPA bundled with the app (added as a bundle resource).
-    static let bundledLocalDevVPNResource = "LocalDevVPN_1.3.0.c1f2"
 
     /// Runs the whole flow synchronously on the caller's background queue.
     /// Called by `InstallViewModel`; implemented in InstallEngine+Flow.swift.

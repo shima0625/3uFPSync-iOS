@@ -94,6 +94,17 @@ struct InstallView: View {
                                    },
                                    onCancel: { showIPAImporter = false })
             }
+            .sheet(isPresented: Binding(get: { !model.generatedExportURLs.isEmpty },
+                                        set: { if !$0 { model.clearGeneratedExport() } })) {
+                DocumentExporterView(urls: model.generatedExportURLs,
+                                     onFinish: { model.clearGeneratedExport() })
+            }
+            .alert(L("生成失败"), isPresented: Binding(get: { model.generateError != nil },
+                                                   set: { if !$0 { model.generateError = nil } })) {
+                Button(L("好"), role: .cancel) { model.generateError = nil }
+            } message: {
+                Text(model.generateError ?? "")
+            }
             .alert(L("选择 IPA 失败"), isPresented: selectionErrorBinding) {
                 Button(L("好"), role: .cancel) { model.selectionError = nil }
             } message: {
@@ -367,7 +378,7 @@ struct InstallView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(L("安装 LocalDevVPN"))
                             .font(.cardTitle)
-                        Text(L("安装内置的 LocalDevVPN（c1f2 包，仅 3uTools 模式可用）；aid 模式会拒绝内置 c1f2 包，请导入 aid 原生 IPA。"))
+                        Text(L("安装内置的 LocalDevVPN：3uTools 模式用 c1f2 包，i4 模式用 a775 包（LiveContainer 版）；aid 模式不支持内置包，请导入 aid 原生 IPA。"))
                             .font(.cardBody)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -427,10 +438,28 @@ struct InstallView: View {
                     showIPAImporter = true
                 }
                 if !model.importedIPAs.isEmpty {
-                    PrimaryActionButton(title: L("安装 IPA"), systemImage: "arrow.down.app") {
-                        model.installSelectedIPAs()
+                    Toggle(isOn: $model.generateOnly) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L("仅生成（不安装）"))
+                                .font(.rowTitleMedium)
+                            Text(L("按当前授权服务（3uTools→c1f2 / i4→a775）在本机生成匿名包并导出，不需要配对；aid 模式不支持生成。"))
+                                .font(.rowCaption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
-                    .disabled(!model.hasPairing || model.selectedIPAs.isEmpty)
+                    .tint(Theme.accent)
+                    if model.generateOnly {
+                        PrimaryActionButton(title: L("生成并导出"), systemImage: "square.and.arrow.up") {
+                            model.generateSelectedIPAs()
+                        }
+                        .disabled(model.selectedIPAs.isEmpty || model.isGenerating)
+                    } else {
+                        PrimaryActionButton(title: L("安装 IPA"), systemImage: "arrow.down.app") {
+                            model.installSelectedIPAs()
+                        }
+                        .disabled(!model.hasPairing || model.selectedIPAs.isEmpty)
+                    }
                 }
             }
         }
