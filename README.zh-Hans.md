@@ -138,9 +138,12 @@ GitHub Actions 固定使用 Xcode 27，先用 `swiftc` 跑协议测试和 IPA �
 - SINF 格式参考：[EthanArbuckle/fairplay-decrypt](https://github.com/EthanArbuckle/fairplay-decrypt)、[vnc0/fairplay-scinfo](https://github.com/vnc0/fairplay-scinfo)
 - 口座凭证取出：[londek/ipadecrypt](https://github.com/londek/ipadecrypt)、EthanArbuckle/fairplay-decrypt（`credential-retrieval`）
 - 协议研究与 LocalDevVPN 样本：[khanhduytran0/3uFPSync](https://github.com/khanhduytran0/3uFPSync)（MIT）
+- aid 授权协议、aid-cli 与示例 IPA（`h1.0.25.ipa`、`tonbu11.1.0.ipa`、`ChatGPT 1.2023.21 1.ipa`）：[aidserv/aid](https://github.com/aidserv/aid)（Apache-2.0）
 - 派生元：[soci-art/3uFPSync-iOS](https://github.com/soci-art/3uFPSync-iOS)
 - 内置 a775 版 LocalDevVPN 出典：[LiveContainer「Install LocalDevVPN」](https://livecontainer.github.io/docs/guides/install-localdevvpn)
 
 ## 许可
 
 MIT。见 [LICENSE](LICENSE)。
+
+aid 授权协议及其工具来自 [aidserv/aid](https://github.com/aidserv/aid)，遵循 Apache License 2.0。内置的 LocalDevVPN 来自 [khanhduytran0/3uFPSync](https://github.com/khanhduytran0/3uFPSync)，遵循该仓库的许可。

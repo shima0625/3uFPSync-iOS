@@ -138,9 +138,12 @@ GitHub Actions is pinned to Xcode 27. It runs the protocol tests and IPA tests w
 - SINF format reference: [EthanArbuckle/fairplay-decrypt](https://github.com/EthanArbuckle/fairplay-decrypt), [vnc0/fairplay-scinfo](https://github.com/vnc0/fairplay-scinfo)
 - Account credential extraction: [londek/ipadecrypt](https://github.com/londek/ipadecrypt), EthanArbuckle/fairplay-decrypt (`credential-retrieval`)
 - Protocol research and the LocalDevVPN sample: [khanhduytran0/3uFPSync](https://github.com/khanhduytran0/3uFPSync) (MIT)
+- aid authorization protocol, aid-cli, and sample IPAs (`h1.0.25.ipa`, `tonbu11.1.0.ipa`, `ChatGPT 1.2023.21 1.ipa`): [aidserv/aid](https://github.com/aidserv/aid) (Apache-2.0)
 - Forked from: [soci-art/3uFPSync-iOS](https://github.com/soci-art/3uFPSync-iOS)
 - Source of the bundled a775 LocalDevVPN: [LiveContainer "Install LocalDevVPN"](https://livecontainer.github.io/docs/guides/install-localdevvpn)
 
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+The aid authorization protocol and its tools come from [aidserv/aid](https://github.com/aidserv/aid) under the Apache License 2.0. The bundled LocalDevVPN comes from [khanhduytran0/3uFPSync](https://github.com/khanhduytran0/3uFPSync) under that repository's license.
