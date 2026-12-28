@@ -6,6 +6,9 @@
 
 日本語 | [简体中文](README.zh-Hans.md) | [English](README.en.md)
 
+> [!IMPORTANT]
+> **このフォークはアーカイブしました。** 目的だった i4（a775）対応は本家 [soci-art/3uFPSync-iOS](https://github.com/soci-art/3uFPSync-iOS) に取り込まれ、本家は iOS 15/16 の従来ペアリングにも対応しました。今後は本家をお使いください。
+
 > [!CAUTION]
 > **このプロジェクトは、生成AIにコードの生成・修正を依頼する「バイブコーディング」で開発しています。コードと文書にはAIが生成した内容が含まれます。**
 

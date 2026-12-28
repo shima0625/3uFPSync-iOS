@@ -6,6 +6,9 @@
 
 [日本語](README.md) | [简体中文](README.zh-Hans.md) | English
 
+> [!IMPORTANT]
+> **This fork is archived.** Its goal — i4 (a775) support — has been merged into upstream [soci-art/3uFPSync-iOS](https://github.com/soci-art/3uFPSync-iOS), which now also supports classic pairing on iOS 15/16. Please use upstream from now on.
+
 > [!CAUTION]
 > **This project is developed through "vibe coding": asking generative AI to generate and modify code. The code and documentation include AI-generated content.**
 
