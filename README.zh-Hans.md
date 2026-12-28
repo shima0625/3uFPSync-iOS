@@ -6,9 +6,6 @@
 
 [日本語](README.md) | 简体中文 | [English](README.en.md)
 
-> [!IMPORTANT]
-> **本分支已归档。** 其目标 i4（a775）支持已并入上游 [soci-art/3uFPSync-iOS](https://github.com/soci-art/3uFPSync-iOS)，上游现已支持 iOS 15/16 的传统配对。今后请使用上游。
-
 > [!CAUTION]
 > **本项目通过「vibe coding」（让生成式 AI 生成和修改代码）开发，代码和文档包含 AI 生成的内容。**
 
